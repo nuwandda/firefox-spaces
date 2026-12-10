@@ -6,6 +6,11 @@
           "version": "1.2.0",
           "update_link": "https://github.com/nuwandda/firefox-spaces/releases/download/v1.2.0/spaces-1.2.0.xpi",
           "update_hash": "sha256:2f0c10b83a4ef94cb2e4073a7015c24dc180ef99936cece7d21355f08049bf0f"
+        },
+        {
+          "version": "1.4.0",
+          "update_link": "https://github.com/nuwandda/firefox-spaces/releases/download/v1.4.0/spaces-1.4.0.xpi",
+          "update_hash": "sha256:0ef33924c0bfe4fca1f38971b9d6b37e9eff47ecd642a288ed2eb30be25d373d"
         }
       ]
     }

@@ -5,22 +5,31 @@
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
+    <input id="search" type="text" placeholder="Search tabs in all workspaces" autocomplete="off" />
     <ul id="list"></ul>
-    <form id="new">
-      <input id="new-name" type="text" placeholder="New workspace…" maxlength="40" autocomplete="off" />
-      <button type="submit" title="Create workspace">+</button>
-    </form>
-    <label id="unload-row">
-      Unload tabs of workspaces not used for
-      <select id="unload">
-        <option value="5">5 minutes</option>
-        <option value="15">15 minutes</option>
-        <option value="30">30 minutes</option>
-        <option value="60">1 hour</option>
-        <option value="0">Never unload</option>
-      </select>
-    </label>
-    <p id="hint"></p>
+    <div id="footer">
+      <form id="new">
+        <input id="new-name" type="text" placeholder="New workspace" maxlength="40" autocomplete="off" />
+      </form>
+      <button id="gear" type="button" title="Settings"></button>
+    </div>
+    <section id="settings" hidden>
+      <label class="check">
+        <input id="tint" type="checkbox" />
+        Colour the window to match the workspace
+      </label>
+      <label class="field">
+        Unload workspaces not used for
+        <select id="unload">
+          <option value="5">5 minutes</option>
+          <option value="15">15 minutes</option>
+          <option value="30">30 minutes</option>
+          <option value="60">1 hour</option>
+          <option value="0">Never unload</option>
+        </select>
+      </label>
+      <p id="hint"></p>
+    </section>
     <script src="popup.js"></script>
   </body>
 </html>

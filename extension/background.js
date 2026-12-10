@@ -28,13 +28,14 @@ const undecided = new Set();
 let lastActiveWs;
 
 // Memory saving: tabs of workspaces you have been away from are unloaded.
-const DEFAULT_SETTINGS = { unloadMinutes: 15 }; // 0 = never
+const DEFAULT_SETTINGS = { unloadMinutes: 15, tint: true }; // unloadMinutes 0 = never
 let settings = { ...DEFAULT_SETTINGS };
 const startedAt = Date.now();
 const leftAt = new Map(); // `${windowId}:${workspaceId}` -> when the window left it // workspace of the most recently used window, inherited by new windows
 
 const exists = (id) => workspaces.some((w) => w.id === id);
 const byId = (id) => workspaces.find((w) => w.id === id);
+const label = (ws) => (ws.icon ? `${ws.icon} ${ws.name}` : ws.name);
 const cleanName = (name) => String(name ?? "").trim().slice(0, 40) || "Untitled";
 
 // Every event and message runs through one queue so handlers never interleave.
@@ -272,7 +273,63 @@ async function moveTabs(windowId, wsId, tabIds) {
   await render(windowId);
 }
 
-// ---- toolbar button, window title, tab context menu ----
+// Open a URL in a workspace without leaving the current one. The tab gets the
+// target workspace's logins and is waiting there on the next visit.
+async function openInWorkspace(windowId, wsId, url) {
+  if (!exists(wsId) || !(await ensureWindow(windowId))) return;
+  const created = await newTab(windowId, wsId, { url, active: false });
+  await assign(created.id, wsId);
+  if (winActive.get(windowId) !== wsId) lastTab.set(`${windowId}:${wsId}`, created.id);
+  await render(windowId);
+}
+
+// ---- the switcher as a Spotlight-style panel over the page ----
+
+// A page can find out the panel's address once it has been shown there, so the
+// panel only works when it presents the one-time token issued for that tab.
+const overlayTokens = new Map(); // tabId -> token not yet used
+const overlayReady = new Set(); // tabs whose panel has loaded
+
+// Firefox refuses extension scripts on its own pages and on these sites.
+const RESTRICTED_HOSTS = new Set([
+  "accounts-static.cdn.mozilla.net", "accounts.firefox.com", "addons.cdn.mozilla.net",
+  "addons.mozilla.org", "api.accounts.firefox.com", "content.cdn.mozilla.net",
+  "discovery.addons.mozilla.org", "oauth.accounts.firefox.com", "profile.accounts.firefox.com",
+  "support.mozilla.org", "sync.services.mozilla.com",
+]);
+
+function injectable(url) {
+  try {
+    const u = new URL(url);
+    return /^(https?|file):$/.test(u.protocol) && !RESTRICTED_HOSTS.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Show the panel in a tab, or hide it if it is already there.
+async function toggleOverlay(tabId) {
+  await browser.tabs.executeScript(tabId, { file: "/overlay.js", runAt: "document_start" });
+  const token = crypto.randomUUID();
+  overlayTokens.set(tabId, token);
+  overlayReady.delete(tabId);
+  const res = await browser.tabs.sendMessage(tabId, {
+    type: "spaces-overlay-toggle",
+    url: browser.runtime.getURL(`popup/popup.html#overlay=${token}`),
+  });
+  if (!res?.open) overlayTokens.delete(tabId);
+  return Boolean(res?.open);
+}
+
+// The toolbar popup can only be opened while the key press is being handled,
+// so where the panel cannot be shown that has to be decided without waiting.
+function openSwitcher(tab) {
+  const popup = () => browser.browserAction.openPopup().catch(() => {});
+  if (!tab || !injectable(tab.url)) return popup();
+  return toggleOverlay(tab.id).catch(popup);
+}
+
+// ---- toolbar button, window title, context menus ----
 
 function iconFor(ws) {
   const size = 64;
@@ -284,12 +341,112 @@ function iconFor(ws) {
   ctx.roundRect(4, 4, size - 8, size - 8, 16);
   ctx.fill();
   ctx.fillStyle = "#fff";
-  ctx.font = "bold 38px system-ui, sans-serif";
+  ctx.font = ws.icon ? "34px system-ui, sans-serif" : "bold 38px system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText((Array.from(ws.name)[0] ?? "").toUpperCase(), size / 2, size / 2 + 3);
+  ctx.fillText(ws.icon || (Array.from(ws.name)[0] ?? "").toUpperCase(), size / 2, size / 2 + 3);
   return ctx.getImageData(0, 0, size, size);
 }
+
+// ---- window tint: the browser window takes on the workspace's colour ----
+
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+function hexToHsl(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (!d) return [0, 0, l * 100];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h *= 60;
+  return [h < 0 ? h + 360 : h, s * 100, l * 100];
+}
+
+function hslToHex(h, s, l) {
+  s /= 100;
+  l /= 100;
+  const a = s * Math.min(l, 1 - l);
+  const channel = (n) => {
+    const k = (n + h / 30) % 12;
+    const v = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(v * 255).toString(16).padStart(2, "0");
+  };
+  return `#${channel(0)}${channel(8)}${channel(4)}`;
+}
+
+// A quiet theme in the workspace's hue: the colour identifies the workspace
+// without competing with page content. Grey workspaces stay neutral.
+function themeFor(ws, dark) {
+  const [h, sat] = hexToHsl(ws.color || DEFAULT_COLOR);
+  const k = Math.min(1, sat / 60);
+  const c = (s, l) => hslToHex(h, s * k, l);
+  const colors = dark
+    ? {
+        frame: c(42, 11),
+        frame_inactive: c(30, 13),
+        tab_background_text: "#f4f4f7",
+        tab_selected: c(38, 22),
+        tab_line: c(75, 62),
+        toolbar: c(38, 19),
+        toolbar_text: "#f7f7fa",
+        icons: c(45, 86),
+        toolbar_field: c(40, 12),
+        toolbar_field_text: "#fbfbfe",
+        toolbar_field_border: c(35, 27),
+        toolbar_field_focus: c(40, 9),
+        toolbar_bottom_separator: c(35, 24),
+        popup: c(28, 17),
+        popup_text: "#fbfbfe",
+        popup_border: c(30, 29),
+        sidebar: c(40, 13),
+        sidebar_text: "#f4f4f7",
+        sidebar_border: c(32, 21),
+        ntp_background: c(38, 10),
+        ntp_text: "#f4f4f7",
+      }
+    : {
+        frame: c(62, 87),
+        frame_inactive: c(40, 90),
+        tab_background_text: "#1c1b22",
+        tab_selected: c(70, 97),
+        tab_line: c(75, 50),
+        toolbar: c(70, 96),
+        toolbar_text: "#1c1b22",
+        icons: c(45, 28),
+        toolbar_field: "#ffffff",
+        toolbar_field_text: "#15141a",
+        toolbar_field_border: c(50, 80),
+        toolbar_field_focus: "#ffffff",
+        toolbar_bottom_separator: c(50, 84),
+        popup: "#ffffff",
+        popup_text: "#15141a",
+        popup_border: c(40, 82),
+        sidebar: c(60, 92),
+        sidebar_text: "#1c1b22",
+        sidebar_border: c(45, 84),
+        ntp_background: c(65, 95),
+        ntp_text: "#1c1b22",
+      };
+  // "system" keeps light/dark following the OS rather than this theme, so
+  // darkQuery above stays a reliable signal.
+  return { colors, properties: { color_scheme: "system", content_color_scheme: "system" } };
+}
+
+function applyTheme(windowId) {
+  const ws = byId(winActive.get(windowId));
+  const done = settings.tint && ws
+    ? browser.theme.update(windowId, themeFor(ws, darkQuery.matches))
+    : browser.theme.reset(windowId);
+  return Promise.resolve(done).catch((e) => console.error("[spaces] theme", e));
+}
+
+darkQuery.addEventListener("change", () => {
+  for (const windowId of winActive.keys()) applyTheme(windowId);
+});
 
 function updateChrome(windowId) {
   const ws = byId(winActive.get(windowId));
@@ -298,13 +455,18 @@ function updateChrome(windowId) {
   browser.browserAction.setIcon({ windowId, imageData: { 64: iconFor(ws) } }).catch(quiet);
   browser.browserAction.setTitle({ windowId, title: `Workspace: ${ws.name}` }).catch(quiet);
   browser.windows.update(windowId, { titlePreface: `${ws.name} — ` }).catch(quiet);
+  applyTheme(windowId);
 }
 
 async function rebuildMenus() {
   await browser.menus.removeAll();
   browser.menus.create({ id: "move", title: "Move to Workspace", contexts: ["tab"] });
   for (const ws of workspaces) {
-    browser.menus.create({ id: `ws:${ws.id}`, parentId: "move", title: ws.name, contexts: ["tab"] });
+    browser.menus.create({ id: `ws:${ws.id}`, parentId: "move", title: label(ws), contexts: ["tab"] });
+  }
+  browser.menus.create({ id: "open", title: "Open Link in Workspace", contexts: ["link"] });
+  for (const ws of workspaces) {
+    browser.menus.create({ id: `open:${ws.id}`, parentId: "open", title: label(ws), contexts: ["link"] });
   }
 }
 
@@ -336,10 +498,58 @@ const api = {
 
   switch: ({ windowId, id }) => switchTo(windowId, id),
 
+  toggleOverlay: ({ tabId }) => toggleOverlay(tabId),
+
+  overlayState: ({ tabId }) => overlayReady.has(tabId),
+
+  overlayHello({ token }, sender) {
+    const tabId = sender.tab?.id;
+    if (tabId == null || !token || overlayTokens.get(tabId) !== token) return false;
+    overlayTokens.delete(tabId);
+    overlayReady.add(tabId);
+    // Framed in a web page the panel cannot ask Firefox which window it is in.
+    return { windowId: sender.tab.windowId };
+  },
+
+  commands: () => browser.commands.getAll(),
+
+  async closeOverlay(_msg, sender) {
+    if (sender.tab?.id == null) return;
+    overlayReady.delete(sender.tab.id);
+    await browser.tabs.sendMessage(sender.tab.id, { type: "spaces-overlay-close" }).catch(() => {});
+  },
+
+  open: ({ windowId, id, url }) => openInWorkspace(windowId, id, url),
+
+  // Every tab of the window, whatever workspace it is in, for the tab search.
+  async tabs({ windowId }) {
+    await ensureWindow(windowId);
+    const tabs = await browser.tabs.query({ windowId });
+    return tabs.map((t) => ({
+      id: t.id,
+      title: t.title,
+      url: t.url,
+      favIconUrl: t.favIconUrl,
+      pinned: t.pinned,
+      active: t.active,
+      lastAccessed: t.lastAccessed,
+      ws: t.pinned ? null : tabWs.get(t.id),
+    }));
+  },
+
+  // Select a tab; the window follows it into its workspace.
+  async goto({ windowId, tabId }) {
+    await browser.tabs.update(tabId, { active: true });
+    await reconcile(windowId);
+    await render(windowId);
+  },
+
   async setSettings({ settings: changes }) {
     const minutes = Number(changes?.unloadMinutes);
     if (Number.isFinite(minutes) && minutes >= 0) settings.unloadMinutes = minutes;
+    if (typeof changes?.tint === "boolean") settings.tint = changes.tint;
     await browser.storage.local.set({ settings });
+    await Promise.all([...winActive.keys()].map(applyTheme));
   },
 
   sweep,
@@ -356,11 +566,16 @@ const api = {
 
   // container: "none" shares the default logins, "new" creates a container
   // named after the workspace, anything else is an existing container's id.
-  async update({ id, name, color, container }) {
+  // icon: an emoji shown instead of the workspace's initial; "" clears it.
+  async update({ id, name, color, icon, container }) {
     const ws = byId(id);
     if (!ws) return;
     if (name !== undefined) ws.name = cleanName(name);
     if (color) ws.color = color;
+    if (icon !== undefined) {
+      if (icon) ws.icon = Array.from(String(icon)).slice(0, 4).join("");
+      else delete ws.icon;
+    }
     if (container === "none") {
       delete ws.containerId;
     } else if (container === "new") {
@@ -374,6 +589,15 @@ const api = {
       await browser.contextualIdentities.get(container);
       ws.containerId = container;
     }
+    await save();
+  },
+
+  // The order decides which number shortcut reaches which workspace.
+  async reorder({ id, by }) {
+    const from = workspaces.findIndex((w) => w.id === id);
+    const to = from + by;
+    if (from < 0 || to < 0 || to >= workspaces.length) return;
+    workspaces.splice(to, 0, ...workspaces.splice(from, 1));
     await save();
   },
 
@@ -393,8 +617,8 @@ const api = {
   },
 };
 
-browser.runtime.onMessage.addListener((msg) => {
-  if (msg && api[msg.type]) return enqueue(() => api[msg.type](msg));
+browser.runtime.onMessage.addListener((msg, sender) => {
+  if (msg && api[msg.type]) return enqueue(() => api[msg.type](msg, sender));
 });
 
 // ---- browser events ----
@@ -426,6 +650,8 @@ browser.tabs.onRemoved.addListener((tabId) =>
   enqueue(() => {
     tabWs.delete(tabId);
     pending.delete(tabId);
+    overlayTokens.delete(tabId);
+    overlayReady.delete(tabId);
   })
 );
 
@@ -479,8 +705,14 @@ browser.windows.onFocusChanged.addListener((windowId) =>
 
 browser.menus.onClicked.addListener((info, tab) =>
   enqueue(async () => {
-    if (!tab || !String(info.menuItemId).startsWith("ws:")) return;
-    const wsId = String(info.menuItemId).slice(3);
+    const item = String(info.menuItemId);
+    if (!tab) return;
+    if (item.startsWith("open:") && info.linkUrl) {
+      await openInWorkspace(tab.windowId, item.slice(5), info.linkUrl);
+      return;
+    }
+    if (!item.startsWith("ws:")) return;
+    const wsId = item.slice(3);
     // Right-clicking inside a multi-selection moves the whole selection.
     let tabIds = [tab.id];
     if (tab.highlighted) {
@@ -491,8 +723,9 @@ browser.menus.onClicked.addListener((info, tab) =>
   })
 );
 
-browser.commands.onCommand.addListener((command) =>
-  enqueue(async () => {
+browser.commands.onCommand.addListener((command, tab) => {
+  if (command === "open-switcher") return void openSwitcher(tab);
+  return enqueue(async () => {
     const win = await browser.windows.getLastFocused();
     if (!(await ensureWindow(win.id))) return;
     const n = workspaces.length;
@@ -505,8 +738,8 @@ browser.commands.onCommand.addListener((command) =>
       if (m) target = workspaces[Number(m[1]) - 1];
     }
     if (target) await switchTo(win.id, target.id);
-  })
-);
+  });
+});
 
 // ---- startup ----
 

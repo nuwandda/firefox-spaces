@@ -184,6 +184,52 @@ try {
   await settle();
   step("workspaces without a container keep the default logins");
 
+  // Open a link in another workspace without leaving the current one (Work).
+  let known = new Set((await tabs()).map((t) => t.id));
+  before = known.size;
+  await send("open", { id: personal, url: site });
+  await settle();
+  await settle();
+  state = await send("state");
+  all = await tabs();
+  assert.equal(state.active, work, "stays in the current workspace");
+  assert.equal(all.length, before + 1);
+  let opened = all.filter((t) => !known.has(t.id));
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].url, site);
+  assert.equal(opened[0].ws, personal);
+  assert.ok(opened[0].hidden && !opened[0].active);
+  assert.equal(opened[0].store, "firefox-default");
+  step("a link can be opened in another workspace in the background");
+
+  // Tab search: the list covers every workspace, and going to a tab follows it.
+  const listed = await send("tabs");
+  assert.equal(listed.length, all.length);
+  assert.equal(listed.find((t) => t.id === opened[0].id).ws, personal);
+  assert.ok(listed.some((t) => t.ws === work));
+  await send("goto", { tabId: opened[0].id });
+  await settle();
+  state = await send("state");
+  all = await tabs();
+  assert.equal(state.active, personal);
+  assert.ok(all.find((t) => t.id === opened[0].id).active);
+  assert.ok(all.filter((t) => t.ws === work).every((t) => t.hidden));
+  step("going to a tab found by search switches to its workspace");
+
+  known = new Set(all.map((t) => t.id));
+  await send("open", { id: work, url: site });
+  await settle();
+  await settle();
+  all = await tabs();
+  opened = all.filter((t) => !known.has(t.id));
+  assert.equal(opened.length, 1);
+  assert.ok(opened[0].url === site && opened[0].ws === work && opened[0].hidden);
+  assert.equal(opened[0].store, store, "uses the target workspace's logins");
+  assert.equal((await send("state")).active, personal);
+  await send("switch", { id: work });
+  await settle();
+  step("a link opened in a container workspace gets that container");
+
   // Unloading: after leaving Work, its tabs are discarded; Personal's are not.
   assert.equal((await send("state")).settings.unloadMinutes, 15);
   await page((url) => browser.tabs.create({ url }), site);
@@ -215,10 +261,63 @@ try {
   assert.equal(all.find((t) => t.active).store, store);
   step("idle workspaces are unloaded and reload when you return");
 
-  await send("update", { id: work, name: "Job" });
+  await send("update", { id: work, name: "Job", icon: "💼" });
   state = await send("state");
   assert.equal(state.workspaces.find((w) => w.id === work).name, "Job");
-  step("rename");
+  assert.equal(state.workspaces.find((w) => w.id === work).icon, "💼");
+  await send("update", { id: work, icon: "" });
+  assert.equal((await send("state")).workspaces.find((w) => w.id === work).icon, undefined);
+  step("rename and icon");
+
+  await send("reorder", { id: work, by: -1 });
+  assert.deepEqual((await send("state")).workspaces.map((w) => w.id), [work, personal]);
+  await send("reorder", { id: work, by: -1 });
+  await send("reorder", { id: work, by: 1 });
+  assert.deepEqual((await send("state")).workspaces.map((w) => w.id), [personal, work]);
+  step("reorder");
+
+  // Window tint: on by default, follows the workspace colour, can be turned off.
+  const frame = () =>
+    page(async () => {
+      const win = await browser.windows.getCurrent();
+      return (await browser.theme.getCurrent(win.id)).colors?.frame ?? null;
+    });
+  const workFrame = await frame();
+  assert.ok(workFrame, "window is tinted by default");
+  await send("update", { id: work, color: "#dc2626" });
+  await settle();
+  assert.notEqual(await frame(), workFrame, "tint follows the workspace colour");
+  await send("setSettings", { settings: { tint: false } });
+  await settle();
+  assert.equal(await frame(), null, "turning the tint off restores the normal theme");
+  await send("setSettings", { settings: { tint: true } });
+  await settle();
+  assert.ok(await frame());
+  step("window tint");
+
+  // Spotlight-style panel: shown over a web page, works only with its token.
+  await page((url) => browser.tabs.create({ url }), site);
+  await settle();
+  await settle();
+  const target = (await tabs()).find((t) => t.active);
+  assert.equal(target.url, site);
+  const hasPanel = () =>
+    page(async (id) => {
+      const [found] = await browser.tabs.executeScript(id, {
+        code: 'Boolean(document.querySelector("[data-spaces-overlay]"))',
+      });
+      return found;
+    }, target.id);
+  assert.equal(await send("toggleOverlay", { tabId: target.id }), true);
+  await settle();
+  await settle();
+  assert.equal(await hasPanel(), true);
+  assert.equal(await send("overlayState", { tabId: target.id }), true, "the panel loaded and was accepted");
+  assert.equal(await send("overlayHello", { token: "made-up" }), false, "a wrong token is refused");
+  assert.equal(await send("toggleOverlay", { tabId: target.id }), false);
+  await settle();
+  assert.equal(await hasPanel(), false);
+  step("the switcher opens as a panel over the page and closes again");
 
   await send("remove", { id: work });
   await settle();

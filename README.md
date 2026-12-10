@@ -92,6 +92,10 @@ The extension lives in `extension/` and has no build step or runtime dependencie
 
 Pushing a tag such as `v1.3.0` (matching the version in `extension/manifest.json`) runs the release workflow: Mozilla signs the build, the `.xpi` is attached to a GitHub release, and `updates.json` is updated so installed copies pick it up.
 
+## License
+
+[MIT](LICENSE)
+
 ## Not affiliated
 
 Spaces is an independent project. It is not affiliated with Mozilla, The Browser Company or Zen.

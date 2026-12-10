@@ -1,6 +1,7 @@
 {
   "name": "firefox-spaces",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "start": "web-ext run --source-dir extension",

@@ -1,0 +1,46 @@
+{
+  "manifest_version": 2,
+  "name": "Spaces",
+  "version": "1.2.0",
+  "description": "Arc-style workspaces for Firefox: each workspace has its own set of tabs, and only the current workspace's tabs are shown.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "spaces@browser-improvements.local",
+      "strict_min_version": "115.0",
+      "update_url": "https://raw.githubusercontent.com/bugrahaan/firefox-spaces/main/updates.json",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg" },
+  "permissions": ["tabs", "tabHide", "sessions", "storage", "menus", "contextualIdentities", "cookies", "webRequest", "webRequestBlocking", "<all_urls>"],
+  "background": { "scripts": ["background.js"] },
+  "browser_action": {
+    "default_title": "Workspaces",
+    "default_popup": "popup/popup.html",
+    "default_icon": "icons/icon.svg",
+    "default_area": "navbar"
+  },
+  "commands": {
+    "_execute_browser_action": {
+      "suggested_key": { "default": "Alt+Shift+W", "mac": "MacCtrl+Shift+W" },
+      "description": "Open the workspace switcher"
+    },
+    "next-workspace": {
+      "suggested_key": { "default": "Alt+Shift+Right", "mac": "MacCtrl+Shift+Right" },
+      "description": "Next workspace"
+    },
+    "prev-workspace": {
+      "suggested_key": { "default": "Alt+Shift+Left", "mac": "MacCtrl+Shift+Left" },
+      "description": "Previous workspace"
+    },
+    "workspace-1": { "suggested_key": { "default": "Alt+Shift+1", "mac": "MacCtrl+1" }, "description": "Switch to workspace 1" },
+    "workspace-2": { "suggested_key": { "default": "Alt+Shift+2", "mac": "MacCtrl+2" }, "description": "Switch to workspace 2" },
+    "workspace-3": { "suggested_key": { "default": "Alt+Shift+3", "mac": "MacCtrl+3" }, "description": "Switch to workspace 3" },
+    "workspace-4": { "suggested_key": { "default": "Alt+Shift+4", "mac": "MacCtrl+4" }, "description": "Switch to workspace 4" },
+    "workspace-5": { "suggested_key": { "default": "Alt+Shift+5", "mac": "MacCtrl+5" }, "description": "Switch to workspace 5" },
+    "workspace-6": { "suggested_key": { "default": "Alt+Shift+6", "mac": "MacCtrl+6" }, "description": "Switch to workspace 6" },
+    "workspace-7": { "suggested_key": { "default": "Alt+Shift+7", "mac": "MacCtrl+7" }, "description": "Switch to workspace 7" },
+    "workspace-8": { "suggested_key": { "default": "Alt+Shift+8", "mac": "MacCtrl+8" }, "description": "Switch to workspace 8" },
+    "workspace-9": { "suggested_key": { "default": "Alt+Shift+9", "mac": "MacCtrl+9" }, "description": "Switch to workspace 9" }
+  }
+}

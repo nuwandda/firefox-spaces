@@ -1,0 +1,16 @@
+{
+  "name": "firefox-spaces",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "web-ext run --source-dir extension",
+    "lint": "web-ext lint --source-dir extension --self-hosted",
+    "build": "web-ext build --source-dir extension --artifacts-dir dist --filename spaces.zip --overwrite-dest",
+    "test": "npm run build && node test/e2e.mjs",
+    "sign": "web-ext sign --source-dir extension --artifacts-dir dist --channel unlisted"
+  },
+  "devDependencies": {
+    "selenium-webdriver": "^4.27.0",
+    "web-ext": "^8.3.0"
+  }
+}

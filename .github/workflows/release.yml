@@ -1,0 +1,61 @@
+# Pushing a tag like v1.2.0 signs the extension with Mozilla, publishes the
+# signed .xpi as a GitHub release, and lists it in updates.json so installed
+# copies of the extension update themselves.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check the tag matches the manifest version
+        run: |
+          VERSION=$(node -p "require('./extension/manifest.json').version")
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match manifest version $VERSION" >&2
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - run: npm run lint
+
+      - name: Sign with Mozilla (unlisted)
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+        run: |
+          npm run sign
+          mv dist/*.xpi "spaces-$VERSION.xpi"
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "spaces-$VERSION.xpi" --title "$GITHUB_REF_NAME" --generate-notes
+
+      - name: List the release in updates.json
+        run: |
+          SHA=$(sha256sum "spaces-$VERSION.xpi" | cut -d' ' -f1)
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/spaces-$VERSION.xpi"
+          git fetch origin main
+          git checkout -B main origin/main
+          node scripts/add-update.mjs "$VERSION" "$URL" "$SHA"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates.json
+          git commit -m "Publish $GITHUB_REF_NAME to updates.json"
+          git push origin main

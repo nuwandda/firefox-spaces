@@ -1,0 +1,100 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #15141a;
+  --muted: #6b6a75;
+  --hover: rgba(0, 0, 0, 0.06);
+  --active: rgba(0, 0, 0, 0.1);
+  --border: rgba(0, 0, 0, 0.14);
+  --danger: #d92d20;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #2b2a33;
+    --fg: #fbfbfe;
+    --muted: #a9a8b3;
+    --hover: rgba(255, 255, 255, 0.08);
+    --active: rgba(255, 255, 255, 0.14);
+    --border: rgba(255, 255, 255, 0.18);
+    --danger: #ff8a80;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 8px;
+  width: 280px;
+  background: var(--bg);
+  color: var(--fg);
+  font: menu;
+  font-size: 13px;
+}
+ul { list-style: none; margin: 0; padding: 0; }
+button, input { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; border-radius: 6px; }
+button:hover { background: var(--hover); }
+
+.row { display: flex; align-items: center; border-radius: 8px; }
+.row:hover { background: var(--hover); }
+.row.active { background: var(--active); }
+.row .main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  text-align: left;
+}
+.row .main:hover { background: none; }
+.chip {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: #fff;
+  font-weight: 700;
+  font-size: 12px;
+  display: grid;
+  place-items: center;
+}
+.name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.active .name { font-weight: 600; }
+.count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.actions { display: flex; visibility: hidden; padding-right: 4px; }
+.row:hover .actions, .row:focus-within .actions { visibility: visible; }
+.actions button { width: 24px; height: 24px; color: var(--muted); }
+.actions button:hover { color: var(--fg); }
+
+.editor { padding: 8px 6px; border-radius: 8px; background: var(--hover); display: grid; gap: 8px; }
+input[type="text"] {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+}
+input[type="text"]:focus { outline: 2px solid #3b82f6; outline-offset: -1px; }
+.swatches { display: flex; gap: 6px; }
+.swatches button { width: 20px; height: 20px; border-radius: 50%; padding: 0; }
+.swatches button.selected { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--fg); }
+select {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font: inherit;
+  color: inherit;
+}
+.editor .buttons { display: flex; justify-content: space-between; }
+.editor .buttons button { padding: 4px 8px; }
+.editor .delete { color: var(--danger); }
+
+#new { display: flex; gap: 6px; margin-top: 8px; }
+#new button { width: 28px; border: 1px solid var(--border); font-size: 16px; line-height: 1; }
+#unload-row { display: grid; gap: 4px; margin: 10px 2px 0; color: var(--muted); font-size: 11px; }
+#unload-row select { color: var(--fg); font-size: 12px; }
+#hint { margin: 8px 2px 0; color: var(--muted); font-size: 11px; }
+#hint:empty { display: none; }

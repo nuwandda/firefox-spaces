@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <ul id="list"></ul>
+    <form id="new">
+      <input id="new-name" type="text" placeholder="New workspace…" maxlength="40" autocomplete="off" />
+      <button type="submit" title="Create workspace">+</button>
+    </form>
+    <label id="unload-row">
+      Unload tabs of workspaces not used for
+      <select id="unload">
+        <option value="5">5 minutes</option>
+        <option value="15">15 minutes</option>
+        <option value="30">30 minutes</option>
+        <option value="60">1 hour</option>
+        <option value="0">Never unload</option>
+      </select>
+    </label>
+    <p id="hint"></p>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -28,7 +28,7 @@ const undecided = new Set();
 let lastActiveWs;
 
 // Memory saving: tabs of workspaces you have been away from are unloaded.
-const DEFAULT_SETTINGS = { unloadMinutes: 15, tint: true }; // unloadMinutes 0 = never
+const DEFAULT_SETTINGS = { unloadMinutes: 15, tint: true, sync: true }; // unloadMinutes 0 = never
 let settings = { ...DEFAULT_SETTINGS };
 const startedAt = Date.now();
 const leftAt = new Map(); // `${windowId}:${workspaceId}` -> when the window left it // workspace of the most recently used window, inherited by new windows
@@ -283,6 +283,185 @@ async function openInWorkspace(windowId, wsId, url) {
   await render(windowId);
 }
 
+// ---- sync: workspace setup follows the user's Firefox account ----
+
+// Synced: names, colours, icons, order, which container a
+// workspace uses (by name) and the settings. Not synced: tabs and logins.
+// Each workspace is one record, and the newest edit of a record wins.
+const SYNC_WS = "ws:";
+const TOMBSTONE_DAYS = 90;
+let syncMeta = { orderAt: 0, settingsAt: 0, deleted: {} }; // deleted: sync id -> when
+let remoteCache = {}; // what storage.sync held when last read or written
+
+// JSON with sorted keys, so two equal records always compare equal.
+function canon(value) {
+  if (Array.isArray(value)) return `[${value.map(canon).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canon(value[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+// Fold what other devices wrote into the local state. Returns true if
+// anything changed here.
+async function mergeRemote(remote) {
+  let changed = false;
+  const meta = remote.meta && typeof remote.meta === "object" ? remote.meta : {};
+
+  for (const [sid, at] of Object.entries(meta.deleted ?? {})) {
+    if (typeof at === "number" && at > (syncMeta.deleted[sid] ?? 0)) {
+      syncMeta.deleted[sid] = at;
+      changed = true;
+    }
+  }
+
+  let containers = null;
+  for (const [key, r] of Object.entries(remote)) {
+    if (!key.startsWith(SYNC_WS) || !r || typeof r.sid !== "string" || typeof r.name !== "string") continue;
+    const at = Number(r.updatedAt) || 0;
+    if ((syncMeta.deleted[r.sid] ?? 0) >= at && syncMeta.deleted[r.sid] !== undefined) continue;
+    let ws = workspaces.find((w) => w.sid === r.sid);
+    if (!ws) {
+      // The same workspace set up separately on two devices is joined by name
+      // rather than duplicated.
+      ws = workspaces.find((w) => !w.sid && w.name.toLowerCase() === r.name.toLowerCase());
+      if (ws) {
+        ws.sid = r.sid;
+      } else {
+        ws = { id: crypto.randomUUID(), sid: r.sid, name: cleanName(r.name), color: DEFAULT_COLOR, updatedAt: -1 };
+        workspaces.push(ws);
+      }
+      changed = true;
+    }
+    if (at <= (ws.updatedAt ?? 0)) continue;
+    ws.name = cleanName(r.name);
+    if (/^#[0-9a-f]{6}$/i.test(r.color)) ws.color = r.color;
+    if (r.icon) ws.icon = Array.from(String(r.icon)).slice(0, 4).join("");
+    else delete ws.icon;
+    if (r.container) {
+      // Containers are per device: use the one with the same name, or make it.
+      containers ??= await browser.contextualIdentities.query({}).catch(() => []);
+      let c = containers.find((x) => x.name === r.container);
+      if (!c) {
+        c = await browser.contextualIdentities
+          .create({ name: String(r.container).slice(0, 40), color: CONTAINER_COLORS[ws.color] ?? "blue", icon: "circle" })
+          .catch(() => null);
+        if (c) containers.push(c);
+      }
+      if (c) ws.containerId = c.cookieStoreId;
+    } else {
+      delete ws.containerId;
+    }
+    ws.updatedAt = at;
+    changed = true;
+  }
+
+  // Workspaces deleted on another device go here too; their tabs are kept.
+  for (const ws of [...workspaces]) {
+    if (ws.sid && (syncMeta.deleted[ws.sid] ?? -1) > (ws.updatedAt ?? 0) && workspaces.length > 1) {
+      await removeWorkspace(ws.id);
+      changed = true;
+    }
+  }
+
+  if ((Number(meta.orderAt) || 0) > syncMeta.orderAt && Array.isArray(meta.order)) {
+    const at = (ws) => {
+      const i = meta.order.indexOf(ws.sid);
+      return i < 0 ? Infinity : i;
+    };
+    workspaces = workspaces
+      .map((ws, i) => ({ ws, i }))
+      .sort((a, b) => at(a.ws) - at(b.ws) || a.i - b.i)
+      .map((x) => x.ws);
+    syncMeta.orderAt = Number(meta.orderAt);
+    changed = true;
+  }
+
+  if ((Number(meta.settingsAt) || 0) > syncMeta.settingsAt && meta.settings) {
+    const minutes = Number(meta.settings.unloadMinutes);
+    if (Number.isFinite(minutes) && minutes >= 0) settings.unloadMinutes = minutes;
+    if (typeof meta.settings.tint === "boolean") settings.tint = meta.settings.tint;
+    syncMeta.settingsAt = Number(meta.settingsAt);
+    changed = true;
+  }
+  return changed;
+}
+
+// Upload whatever differs from what storage.sync already holds.
+async function pushSync() {
+  const containers = await browser.contextualIdentities.query({}).catch(() => []);
+  const containerName = new Map(containers.map((c) => [c.cookieStoreId, c.name]));
+  const cutoff = Date.now() - TOMBSTONE_DAYS * 86_400_000;
+  for (const [sid, at] of Object.entries(syncMeta.deleted)) if (at < cutoff) delete syncMeta.deleted[sid];
+
+  const want = {};
+  for (const ws of workspaces) {
+    ws.sid ??= crypto.randomUUID();
+    want[SYNC_WS + ws.sid] = {
+      sid: ws.sid,
+      name: ws.name,
+      color: ws.color,
+      icon: ws.icon ?? null,
+      container: containerName.get(ws.containerId) ?? null,
+      updatedAt: ws.updatedAt ?? 0,
+    };
+  }
+  want.meta = {
+    order: workspaces.map((ws) => ws.sid),
+    orderAt: syncMeta.orderAt,
+    settings: { unloadMinutes: settings.unloadMinutes, tint: settings.tint },
+    settingsAt: syncMeta.settingsAt,
+    deleted: syncMeta.deleted,
+  };
+
+  const changed = {};
+  for (const [key, value] of Object.entries(want)) {
+    if (remoteCache[key] !== canon(value)) changed[key] = value;
+  }
+  const gone = Object.keys(remoteCache).filter(
+    (key) => key.startsWith(SYNC_WS) && !(key in want) && syncMeta.deleted[key.slice(SYNC_WS.length)] !== undefined
+  );
+  if (Object.keys(changed).length) await browser.storage.sync.set(changed);
+  if (gone.length) await browser.storage.sync.remove(gone);
+  for (const [key, value] of Object.entries(changed)) remoteCache[key] = canon(value);
+  for (const key of gone) delete remoteCache[key];
+}
+
+// One round: read what other devices wrote, merge it, upload what is newer here.
+async function syncCycle() {
+  if (!settings.sync) return;
+  try {
+    const remote = await browser.storage.sync.get(null);
+    remoteCache = Object.fromEntries(Object.entries(remote).map(([k, v]) => [k, canon(v)]));
+    if (await mergeRemote(remote)) {
+      await saveLocal();
+      for (const windowId of winActive.keys()) await render(windowId);
+    }
+    await pushSync();
+    await browser.storage.local.set({ workspaces, syncMeta });
+  } catch (e) {
+    console.error("[spaces] sync", e);
+  }
+}
+
+browser.storage.onChanged.addListener((_changes, area) => {
+  if (area === "sync") enqueue(syncCycle);
+});
+
+async function removeWorkspace(id) {
+  const i = workspaces.findIndex((w) => w.id === id);
+  if (i < 0 || workspaces.length < 2) return false;
+  const fallback = workspaces[i === 0 ? 1 : i - 1].id;
+  workspaces.splice(i, 1);
+  for (const [tabId, ws] of [...tabWs]) if (ws === id) await assign(tabId, fallback);
+  for (const [windowId, ws] of [...winActive]) {
+    if (ws === id) await setActive(windowId, fallback);
+    await render(windowId);
+  }
+  if (lastActiveWs === id) lastActiveWs = fallback;
+  return true;
+}
+
 // ---- the switcher as a Spotlight-style panel over the page ----
 
 // A page can find out the panel's address once it has been shown there, so the
@@ -470,10 +649,15 @@ async function rebuildMenus() {
   }
 }
 
-async function save() {
-  await browser.storage.local.set({ workspaces });
+async function saveLocal() {
+  await browser.storage.local.set({ workspaces, settings, syncMeta });
   await rebuildMenus();
   for (const windowId of winActive.keys()) updateChrome(windowId);
+}
+
+async function save() {
+  await saveLocal();
+  await syncCycle();
 }
 
 // ---- messages from the popup ----
@@ -548,7 +732,9 @@ const api = {
     const minutes = Number(changes?.unloadMinutes);
     if (Number.isFinite(minutes) && minutes >= 0) settings.unloadMinutes = minutes;
     if (typeof changes?.tint === "boolean") settings.tint = changes.tint;
-    await browser.storage.local.set({ settings });
+    if (changes?.unloadMinutes !== undefined || changes?.tint !== undefined) syncMeta.settingsAt = Date.now();
+    if (typeof changes?.sync === "boolean") settings.sync = changes.sync;
+    await save();
     await Promise.all([...winActive.keys()].map(applyTheme));
   },
 
@@ -557,8 +743,14 @@ const api = {
   moveTabs: ({ windowId, id, tabIds }) => moveTabs(windowId, id, tabIds),
 
   async create({ windowId, name, color }) {
-    const ws = { id: crypto.randomUUID(), name: cleanName(name), color: color || DEFAULT_COLOR };
+    const ws = {
+      id: crypto.randomUUID(),
+      name: cleanName(name),
+      color: color || DEFAULT_COLOR,
+      updatedAt: Date.now(),
+    };
     workspaces.push(ws);
+    syncMeta.orderAt = Date.now();
     await save();
     await switchTo(windowId, ws.id);
     return ws;
@@ -589,6 +781,7 @@ const api = {
       await browser.contextualIdentities.get(container);
       ws.containerId = container;
     }
+    ws.updatedAt = Date.now();
     await save();
   },
 
@@ -598,21 +791,19 @@ const api = {
     const to = from + by;
     if (from < 0 || to < 0 || to >= workspaces.length) return;
     workspaces.splice(to, 0, ...workspaces.splice(from, 1));
+    syncMeta.orderAt = Date.now();
     await save();
   },
 
   // Deleting a workspace never closes tabs: they move to the neighbouring one.
   async remove({ id }) {
-    const i = workspaces.findIndex((w) => w.id === id);
-    if (i < 0 || workspaces.length < 2) return;
-    const fallback = workspaces[i === 0 ? 1 : i - 1].id;
-    workspaces.splice(i, 1);
-    for (const [tabId, ws] of [...tabWs]) if (ws === id) await assign(tabId, fallback);
-    for (const [windowId, ws] of [...winActive]) {
-      if (ws === id) await setActive(windowId, fallback);
-      await render(windowId);
-    }
-    if (lastActiveWs === id) lastActiveWs = fallback;
+    const ws = byId(id);
+    if (!ws || !(await removeWorkspace(id))) return;
+    // Remembered so other devices delete it too instead of bringing it back.
+    // Dated after the workspace's last edit even if another device's clock
+    // runs ahead, or that edit would bring the workspace back.
+    if (ws.sid) syncMeta.deleted[ws.sid] = Math.max(Date.now(), (ws.updatedAt ?? 0) + 1);
+    syncMeta.orderAt = Date.now();
     await save();
   },
 };
@@ -744,9 +935,12 @@ browser.commands.onCommand.addListener((command, tab) => {
 // ---- startup ----
 
 enqueue(async () => {
-  const stored = await browser.storage.local.get(["workspaces", "settings"]);
+  const stored = await browser.storage.local.get(["workspaces", "settings", "syncMeta"]);
   settings = { ...DEFAULT_SETTINGS, ...stored.settings };
+  syncMeta = { ...syncMeta, ...stored.syncMeta };
+  syncMeta.deleted = { ...syncMeta.deleted };
   workspaces = Array.isArray(stored.workspaces) ? stored.workspaces : [];
+  for (const ws of workspaces) delete ws.pins; // left over from a removed feature
   if (!workspaces.length) {
     workspaces = [{ id: crypto.randomUUID(), name: "Personal", color: DEFAULT_COLOR }];
     await browser.storage.local.set({ workspaces });
@@ -757,4 +951,5 @@ enqueue(async () => {
   // Adopt the focused window last so new windows inherit its workspace.
   wins.sort((a, b) => (a.id === focused?.id) - (b.id === focused?.id));
   for (const w of wins) await ensureWindow(w.id);
+  await syncCycle();
 });

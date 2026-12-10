@@ -319,6 +319,90 @@ try {
   assert.equal(await hasPanel(), false);
   step("the switcher opens as a panel over the page and closes again");
 
+  // Sync: local setup is uploaded, and edits from "another device" (written
+  // straight into synced storage here) are merged in.
+  const synced = () => page(() => browser.storage.sync.get(null));
+  const named = (remote, name) => Object.values(remote).find((r) => r && r.name === name);
+  let remote = await synced();
+  assert.equal(remote.meta.order.length, 2);
+  assert.equal(named(remote, "Job").container, "Work");
+  assert.ok(named(remote, "Personal"));
+  step("workspace setup is uploaded to synced storage");
+
+  const future = Date.now() + 60_000;
+  await page((rec) => browser.storage.sync.set({ ["ws:" + rec.sid]: rec }), {
+    ...named(remote, "Job"),
+    name: "Office",
+    updatedAt: future,
+    color: "#8b5cf6",
+  });
+  await settle();
+  await settle();
+  state = await send("state");
+  assert.equal(state.workspaces.find((w) => w.id === work).name, "Office");
+  assert.equal(state.workspaces.find((w) => w.id === work).color, "#8b5cf6");
+  step("a newer edit from another device is applied");
+
+  remote = await synced();
+  await page((meta, when) => browser.storage.sync.set({
+    "ws:remote-travel": { sid: "remote-travel", name: "Travel", color: "#ea580c", icon: "✈️", container: "Trips", updatedAt: when },
+    meta: { ...meta, order: ["remote-travel", ...meta.order], orderAt: when },
+  }), remote.meta, future);
+  await settle();
+  await settle();
+  state = await send("state");
+  const travel = state.workspaces[0];
+  assert.equal(travel.name, "Travel");
+  assert.equal(travel.icon, "✈️");
+  assert.equal(state.containers.find((c) => c.id === travel.containerId)?.name, "Trips");
+  assert.equal(state.workspaces.length, 3);
+  assert.equal(state.active, work, "a synced workspace does not pull you out of yours");
+  step("a workspace created on another device appears here, with its container");
+
+  // The same workspace made separately on both devices is joined by name.
+  await send("setSettings", { settings: { sync: false } });
+  await send("create", { name: "Hobby", color: "#3b82f6" });
+  await settle();
+  await page((when) => browser.storage.sync.set({
+    "ws:remote-hobby": { sid: "remote-hobby", name: "hobby", color: "#0d9488", icon: null, container: null, updatedAt: when },
+  }), future);
+  await settle();
+  assert.equal((await send("state")).workspaces.filter((w) => /^hobby$/i.test(w.name)).length, 1, "sync is off");
+  await send("setSettings", { settings: { sync: true } });
+  await settle();
+  await settle();
+  state = await send("state");
+  const hobbies = state.workspaces.filter((w) => /^hobby$/i.test(w.name));
+  assert.equal(hobbies.length, 1, "joined, not duplicated");
+  assert.equal(hobbies[0].color, "#0d9488");
+  remote = await synced();
+  assert.equal(Object.values(remote).filter((r) => r && /^hobby$/i.test(r.name ?? "")).length, 1);
+  step("workspaces with the same name on two devices are joined");
+
+  await send("remove", { id: travel.id });
+  await settle();
+  remote = await synced();
+  assert.equal(remote["ws:remote-travel"], undefined);
+  assert.equal(typeof remote.meta.deleted["remote-travel"], "number");
+  step("deleting a workspace is recorded for other devices");
+
+  before = (await tabs()).length;
+  assert.equal((await send("state")).active, hobbies[0].id);
+  await page((meta, when) => browser.storage.sync.set({
+    meta: { ...meta, deleted: { ...meta.deleted, "remote-hobby": when } },
+  }), remote.meta, future + 60_000);
+  await settle();
+  await settle();
+  state = await send("state");
+  assert.equal(state.workspaces.filter((w) => /^hobby$/i.test(w.name)).length, 0);
+  assert.equal(state.workspaces.length, 2);
+  all = await tabs();
+  assert.equal(all.length, before, "its tabs are kept");
+  assert.ok(all.every((t) => state.workspaces.some((w) => w.id === t.ws)));
+  await send("switch", { id: work });
+  await settle();
+  step("a workspace deleted on another device is removed here without losing tabs");
+
   await send("remove", { id: work });
   await settle();
   state = await send("state");

@@ -27,6 +27,7 @@ Arc and Zen make it easy to split your browsing into spaces. Firefox doesn't, bu
 - **The window changes colour.** Tab bar, toolbar and new-tab page take a quiet shade of the workspace's colour, in light and dark mode, so you always know where you are.
 - **Fast switching.** `⌃1`–`⌃9` jump straight to a workspace, `⌃⇧←` / `⌃⇧→` cycle, `⌃⇧W` opens the switcher.
 - **A Spotlight-style switcher.** `⌃⇧W` opens a panel in the middle of the page. Type to find any tab or workspace and press Enter to jump there.
+- **Synced setup.** Workspace names, colours, icons and order follow your Firefox account to your other desktops.
 - **Open links elsewhere.** Right-click a link → *Open Link in Workspace* to send it to another workspace, with that workspace's logins, without leaving the page you're on.
 - **Light on memory.** Workspaces you haven't used for a while are unloaded and come back when you return. Tabs playing audio or using the camera or microphone are left alone.
 - **Nothing gets lost.** Workspaces survive restarts. Deleting a workspace moves its tabs to the neighbouring one. Disabling the extension simply shows all your tabs again.
@@ -56,8 +57,6 @@ The extension is signed by Mozilla and updates itself from this repository. Desk
 | Open a link in another workspace | Right-click the link → *Open Link in Workspace* |
 | Find a tab anywhere | Type in the switcher, then Enter |
 
-Shortcuts shown are for macOS. On Windows and Linux the defaults are `Alt+Shift+1`–`9`, `Alt+Shift+←/→` and `Alt+Shift+W`. All of them can be changed under `about:addons` → gear → *Manage Extension Shortcuts*.
-
 ### Separate logins
 
 Edit a workspace and pick **Own logins** to give it a container (a new one, or one you already have). From then on:
@@ -72,11 +71,11 @@ Edit a workspace and pick **Own logins** to give it a container (a new one, or o
 - **The centred panel needs a normal web page.** On Firefox's own pages (new tab, settings, add-ons) the shortcut opens the toolbar popup instead, because extensions cannot draw over those pages.
 - **Pinned tabs are shared.** Firefox cannot hide pinned tabs, so they stay visible in every workspace.
 - **The tint replaces your theme** while it is on. Turn it off in the switcher's settings to get your own theme back.
-- **Workspaces are per computer.** They are not synced between machines.
+- **Sync covers the setup, not the tabs.** Open tabs and logins stay on each computer; on a second machine you sign in to each workspace's sites once. Sync needs Firefox Sync with "Add-ons" enabled, and can be turned off in the switcher's settings.
 
 ## Privacy
 
-Spaces collects nothing and sends nothing anywhere. Workspace names and settings are stored locally in Firefox. It asks for access to all websites for one reason: to catch a new tab's first page load and reopen it in the workspace's container before the request goes out with the wrong logins.
+Spaces collects nothing and sends nothing anywhere. Workspace names and settings are stored in Firefox, and synced through your own Firefox account if you use Firefox Sync. It asks for access to all websites for one reason: to catch a new tab's first page load and reopen it in the workspace's container before the request goes out with the wrong logins.
 
 ## Development
 

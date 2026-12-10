@@ -13,6 +13,7 @@ const PATHS = {
 const list = document.getElementById("list");
 const search = document.getElementById("search");
 const footer = document.getElementById("footer");
+const syncBox = document.getElementById("sync");
 const form = document.getElementById("new");
 const newName = document.getElementById("new-name");
 const gear = document.getElementById("gear");
@@ -67,6 +68,7 @@ async function refresh() {
   const active = state.workspaces.find((w) => w.id === state.active);
   document.body.style.setProperty("--accent", active?.color ?? COLORS[0]);
   tint.checked = Boolean(state.settings.tint);
+  syncBox.checked = state.settings.sync !== false;
   unload.value = String(state.settings.unloadMinutes);
   draw();
 }
@@ -167,9 +169,10 @@ function chip(ws) {
 }
 
 function subtitle(ws) {
-  const tabs = ws.count ? `${ws.count} tab${ws.count === 1 ? "" : "s"}` : "No tabs";
+  const parts = [ws.count ? `${ws.count} tab${ws.count === 1 ? "" : "s"}` : "No tabs"];
   const container = state.containers.find((c) => c.id === ws.containerId);
-  return container ? `${tabs} · ${container.name} logins` : tabs;
+  if (container) parts.push(`${container.name} logins`);
+  return parts.join(" · ");
 }
 
 function row(ws, index) {
@@ -359,6 +362,7 @@ gear.addEventListener("click", () => {
   gear.classList.toggle("open", !settingsPanel.hidden);
 });
 tint.addEventListener("change", () => send("setSettings", { settings: { tint: tint.checked } }));
+syncBox.addEventListener("change", () => send("setSettings", { settings: { sync: syncBox.checked } }));
 unload.addEventListener("change", () =>
   send("setSettings", { settings: { unloadMinutes: Number(unload.value) } })
 );

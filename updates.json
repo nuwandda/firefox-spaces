@@ -1,7 +1,13 @@
 {
   "addons": {
     "spaces@browser-improvements.local": {
-      "updates": []
+      "updates": [
+        {
+          "version": "1.2.0",
+          "update_link": "https://github.com/nuwandda/firefox-spaces/releases/download/v1.2.0/spaces-1.2.0.xpi",
+          "update_hash": "sha256:2f0c10b83a4ef94cb2e4073a7015c24dc180ef99936cece7d21355f08049bf0f"
+        }
+      ]
     }
   }
 }

@@ -45,7 +45,11 @@ jobs:
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "spaces-$VERSION.xpi" --title "$GITHUB_REF_NAME" --generate-notes
+        # spaces.xpi is the same file under a fixed name, so the README can
+        # link to releases/latest/download/spaces.xpi and never go stale.
+        run: |
+          cp "spaces-$VERSION.xpi" spaces.xpi
+          gh release create "$GITHUB_REF_NAME" "spaces-$VERSION.xpi" spaces.xpi --title "$GITHUB_REF_NAME" --generate-notes
 
       - name: List the release in updates.json
         run: |

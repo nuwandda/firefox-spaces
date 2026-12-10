@@ -1,5 +1,7 @@
 # Spaces
 
+[![Latest release](https://img.shields.io/github/v/release/nuwandda/firefox-spaces?label=latest%20release)](https://github.com/nuwandda/firefox-spaces/releases/latest)
+
 **Arc-style workspaces for stock Firefox.** Keep Personal, Work and side projects in separate sets of tabs, each with its own colour, its own logins, and a keyboard shortcut. No fork, no new browser, no custom CSS.
 
 <p align="center">
@@ -38,7 +40,7 @@ Arc and Zen make it easy to split your browsing into spaces. Firefox doesn't, bu
 
 ## Install
 
-1. Download the latest `.xpi` from the [Releases page](https://github.com/nuwandda/firefox-spaces/releases/latest) in Firefox.
+1. In Firefox, open **[Install the latest version](https://github.com/nuwandda/firefox-spaces/releases/latest/download/spaces.xpi)**. Older versions and release notes are on the [Releases page](https://github.com/nuwandda/firefox-spaces/releases).
 2. Firefox asks whether to add the extension. Confirm.
 3. The first time tabs are hidden, Firefox may ask whether to keep them hidden. Say yes.
 
